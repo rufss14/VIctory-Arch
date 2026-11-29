@@ -5,6 +5,10 @@
 //! between). A thread that waits is sampled like one that
 //! runs: its top frame says which (`ntdll`'s system calls).
 //!
+//! `VICTORY_PROFILE_PRIORITY=<n>`: the threads of at least that priority
+//! (15: time critical) are sampled instead, busy or not (a title's sound
+//! mixer waits more than it runs, so it is never among the busiest).
+//!
 //! The file: `thread <id> <start> <cpu ms> <samples> <name>`, then
 //! `stack <thread> <phase> <count> <frame>;<frame>;...` (innermost first, as
 //! `module+rva`), where the phase is what the caller's function says of the
@@ -16,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
 use windows_sys::Win32::System::Threading::{
-    GetThreadTimes, OpenThread, THREAD_GET_CONTEXT, THREAD_QUERY_INFORMATION, THREAD_SUSPEND_RESUME,
+    GetThreadPriority, GetThreadTimes, OpenThread, THREAD_GET_CONTEXT, THREAD_QUERY_INFORMATION, THREAD_SUSPEND_RESUME,
 };
 
 use crate::crash::locate;
@@ -110,6 +114,18 @@ fn profile((from, to, every, file): (Duration, Duration, Duration, String), star
     }
 }
 
+/// `VICTORY_PROFILE_PRIORITY`.
+fn least_priority() -> Option<i32> {
+    static LEAST: std::sync::OnceLock<Option<i32>> = std::sync::OnceLock::new();
+    *LEAST.get_or_init(|| std::env::var("VICTORY_PROFILE_PRIORITY").ok()?.trim().parse().ok())
+}
+
+/// Whether a thread's priority, as `GetThreadPriority` says it, is at least
+/// `least` (an error it says as `i32::MAX`: not).
+fn at_least(priority: i32, least: i32) -> bool {
+    priority != i32::MAX && priority >= least
+}
+
 /// Opens the threads that are new, and chooses the ones to sample.
 fn choose(threads: &mut HashMap<u32, Thread>, chosen: &mut Vec<u32>) {
     for id in other_threads() {
@@ -135,6 +151,10 @@ fn choose(threads: &mut HashMap<u32, Thread>, chosen: &mut Vec<u32>) {
         t.now = cpu(t.handle);
         ran.push((t.now - t.last, id));
         t.last = t.now;
+    }
+    if let Some(least) = least_priority() {
+        // SAFETY: handles opened above, with the right to query.
+        ran.retain(|(_, id)| threads.get(id).is_some_and(|t| at_least(unsafe { GetThreadPriority(t.handle) }, least)));
     }
     ran.sort_unstable_by(|a, b| b.cmp(a));
     *chosen = ran.into_iter().take(BUSIEST).map(|(_, id)| id).collect();
@@ -174,6 +194,11 @@ fn write(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_priority_that_could_not_be_read_is_none() {
+        assert!(at_least(15, 15) && !at_least(2, 15) && !at_least(i32::MAX, 15));
+    }
 
     #[test]
     fn what_is_asked_is_read_whole_or_not_at_all() {
