@@ -1,0 +1,44 @@
+name: Bug report
+description: Something does not work or looks wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not attach game files, dumps, screenshots of the game or links to
+        them, and do not name the game or its publisher (write "the title").
+        Such issues are deleted. See docs/clean-room.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what you saw.
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: Launcher command
+      placeholder: scripts/play-wine.sh --build release <exe>
+    validations:
+      required: true
+  - type: textarea
+    id: system
+    attributes:
+      label: System
+      description: Distribution, kernel, CPU, RAM, GPU, Mesa, Wine, vkd3d-proton, DXVK versions; the commit you built.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Attach the log file, or paste the relevant part.
+      render: text
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Rules
+      options:
+        - label: I use my own legally obtained copy, and this report contains no game files or links to them.
+          required: true
